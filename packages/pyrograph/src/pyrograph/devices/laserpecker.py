@@ -77,6 +77,13 @@ def detect_model(driver: LaserPecker) -> tuple[models.Model, int | None]:
     return models.model_for_version(version) or models.LP2, version
 
 
+def query_name(driver: LaserPecker) -> str:
+    """The name the device reports for itself. Short timeout: an LP2 does not answer this one."""
+    from laserpecker.protocol import parse_name
+
+    return parse_name(driver.request(query(Query.NAME), timeout=DETECT_TIMEOUT_S)) or ""
+
+
 #: Shown while the device reports error 1, LDS' "not in a safe state and free mode is off". On an LP5 both
 #: an open front guard and an unplugged fan raise it, and it clears as soon as the cause is gone (measured,
 #: idle and framing alike). The fan also drops ``cover_conn`` to 0, so the two can be told apart; anything
@@ -126,11 +133,20 @@ class LaserPeckerDevice:
             model, self.sw_version = detect_model(self.driver)
         self.model = model
         self.profile = profile_for_model(model)
-
+        self.identity = self._read_identity()
+        """Which unit this is, for settings that belong to one machine rather than a model: the name it
+        reports (an LP5 says ``LP5-CE4B32``), or the model's name where it reports none."""
         self.free_mode = self._read_free_mode() if model.safety_interlock else None
         """Whether the device is in free mode (engraving allowed without the guard). PyroGraph does not
         support it on a model with a checked interlock: while it is on, no job may start. ``None`` if the
         device did not say, or on a model where it is not looked at."""
+
+    def _read_identity(self) -> str:
+        try:
+            name = query_name(self.driver)
+        except (TransportError, ProtocolError):
+            name = ""
+        return name or self.model.name
 
     def _read_free_mode(self) -> bool | None:
         try:
