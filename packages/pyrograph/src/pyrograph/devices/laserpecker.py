@@ -22,7 +22,9 @@ from laserpecker.protocol import (
 from laserpecker.transport import MockTransport, TransportError
 
 from ..document import Rect
-from ..job import RasterJob
+from laserpecker.gcode import vector_gcode
+
+from ..job import RasterJob, VectorJob
 from .base import DeviceProfile, DeviceState, DeviceStatus, LaserOption
 
 
@@ -44,7 +46,9 @@ def profile_for_model(model: models.Model) -> DeviceProfile:
         else (),
         best_area=Rect(*best) if best else None,
         raster=True,
-        paths=False,  # the line/fill command (0x40) is not decoded yet
+        # Vector jobs go as G-code files (0x20) where the model runs them; the LP2's own line format
+        # (0x40) is not decoded.
+        paths=model.gcode_files,
         rotary=True,
         autofocus=True,
     )
@@ -122,6 +126,7 @@ class LaserPeckerDevice:
             model, self.sw_version = detect_model(self.driver)
         self.model = model
         self.profile = profile_for_model(model)
+
         self.free_mode = self._read_free_mode() if model.safety_interlock else None
         """Whether the device is in free mode (engraving allowed without the guard). PyroGraph does not
         support it on a model with a checked interlock: while it is on, no job may start. ``None`` if the
@@ -162,8 +167,11 @@ class LaserPeckerDevice:
     def stop_frame(self) -> None:
         self.driver.preview_stop()
 
-    def run(self, job: RasterJob, name: str = "pyrograph", progress=None) -> None:
-        """Upload the raster and start engraving. Returns once the device has taken the job."""
+    def run(self, job: RasterJob | VectorJob, name: str = "pyrograph", progress=None) -> None:
+        """Upload the job and start engraving. Returns once the device has taken the job."""
+        if isinstance(job, VectorJob):
+            self._run_vector(job, name, progress)
+            return
         px = self.model.dpi_px.get(job.dpi)
         if px is None:
             raise ValueError(
@@ -184,6 +192,35 @@ class LaserPeckerDevice:
                 depth=job.params.depth,
                 nx=job.x_px,
                 ny=job.y_px,
+                times=job.params.passes,
+                speed=job.params.speed_mm_s,
+                ltype=ltype,
+                frequency=frequency,
+            )
+        )
+
+    def _run_vector(self, job: VectorJob, name: str, progress) -> None:
+        """A vector job, the way LDS sends one: a G-code file (``0x20``), then print start.
+
+        The file carries the outlines in device millimetres, ``nx``/``ny`` the bounding box's corner in
+        pixels at the layer's resolution, which is all print start learns of where the job is. Speed and
+        power come from print start as for a raster; the file's own ``F`` and ``S`` are overridden.
+        """
+        if not self.model.gcode_files:
+            raise ValueError(f"{self.profile.name} cannot run vector jobs; switch the layer to raster")
+        ltype, frequency = self._laser_settings(job.params.laser_nm, job.params.frequency_khz)
+        dpi = self.profile.nearest_dpi(job.params.dpi)
+        gcode = vector_gcode(([(p.x, p.y) for p in line] for line in job.polylines), depth=job.params.depth)
+        box = job.bounds
+        file_id = self.driver.upload_gcode(gcode, box.x, box.y, box.width, box.height, dpi, name, progress)
+        nx, ny = self.driver.gcode_origin(box.x, box.y, dpi)
+        self.driver.send(
+            print_start(
+                file_id=file_id,
+                power=job.params.power,
+                depth=job.params.depth,
+                nx=nx,
+                ny=ny,
                 times=job.params.passes,
                 speed=job.params.speed_mm_s,
                 ltype=ltype,
