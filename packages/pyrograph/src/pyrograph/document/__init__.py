@@ -5,11 +5,15 @@ hardware, and a later GUI change touches nothing below it.
 """
 
 from .commands import (
+    AddLayer,
     AddObject,
     Command,
     CommandGroup,
+    MoveLayer,
     MoveObject,
+    RemoveLayer,
     RemoveObject,
+    SetLayerFields,
     SetLayerParams,
     SetLayerVisible,
     SetWorkArea,
@@ -18,12 +22,14 @@ from .commands import (
 )
 from .document import Document
 from .geometry import Close, CubicTo, LineTo, MoveTo, Path, Point, Rect, Transform
-from .layer import LaserParams, Layer
+from .layer import LAYER_COLOURS, LaserParams, Layer
 from .objects import DocumentObject, ImageObject, PathObject, TextObject, new_id
 from .serialize import load_pyg, save_pyg
 from .svg import SvgImport, SvgImportError, import_svg
 
 __all__ = [
+    "LAYER_COLOURS",
+    "AddLayer",
     "AddObject",
     "Close",
     "Command",
@@ -35,13 +41,16 @@ __all__ = [
     "LaserParams",
     "Layer",
     "LineTo",
+    "MoveLayer",
     "MoveObject",
     "MoveTo",
     "Path",
     "PathObject",
     "Point",
     "Rect",
+    "RemoveLayer",
     "RemoveObject",
+    "SetLayerFields",
     "SetLayerParams",
     "SetLayerVisible",
     "SetWorkArea",

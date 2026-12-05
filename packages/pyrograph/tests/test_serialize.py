@@ -159,3 +159,10 @@ def test_a_file_from_a_newer_version_still_opens(tmp_path):
             archive.writestr(name, data)
 
     assert load_pyg(path).layers[0].params.power == 42
+
+
+def test_round_trip_keeps_layer_colours(tmp_path):
+    document = Document(layers=[Layer(name="a"), Layer(name="b", colour="#2f9e44")])
+    save_pyg(document, tmp_path / "c.pyg")
+    loaded = load_pyg(tmp_path / "c.pyg")
+    assert [layer.colour for layer in loaded.layers] == ["#101010", "#2f9e44"]

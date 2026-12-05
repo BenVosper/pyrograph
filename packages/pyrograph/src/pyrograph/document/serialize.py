@@ -26,7 +26,7 @@ from xml.etree import ElementTree as ET
 
 from .document import Document
 from .geometry import Path, Transform
-from .layer import LaserParams, Layer
+from .layer import LAYER_COLOURS, LaserParams, Layer
 from .objects import DocumentObject, ImageObject, PathObject, TextObject
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -128,6 +128,7 @@ def _build_json(document: Document) -> bytes:
             {
                 "name": layer.name,
                 "visible": layer.visible,
+                "colour": layer.colour,
                 "params": vars(layer.params),
                 "objects": [_object_json(obj) for obj in layer.objects],
             }
@@ -190,6 +191,7 @@ def load_pyg(path: str | os.PathLike) -> Document:
             Layer(
                 name=layer["name"],
                 visible=layer["visible"],
+                colour=layer.get("colour", LAYER_COLOURS[0]),
                 params=_laser_params(layer["params"]),
                 objects=[_read_object(entry, elements[entry["id"]], archive) for entry in layer["objects"]],
             )

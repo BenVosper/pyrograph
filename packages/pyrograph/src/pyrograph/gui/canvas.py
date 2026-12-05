@@ -160,7 +160,7 @@ class CanvasView(QGraphicsView):
                 continue
             for obj in layer.objects:
                 live.add(obj.id)
-                self._draw_object(obj, layer.params.line_width_mm)
+                self._draw_object(obj, layer.params.line_width_mm, QColor(layer.colour))
         self.selection = [object_id for object_id in self.selection if object_id in live]
         margin = max(self._document.width_mm, self._document.height_mm) * 0.05
         scene.setSceneRect(scene.itemsBoundingRect().adjusted(-margin, -margin, margin, margin))
@@ -211,7 +211,7 @@ class CanvasView(QGraphicsView):
         item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         item.setAcceptHoverEvents(False)
 
-    def _draw_object(self, obj: DocumentObject, line_width_mm: float) -> None:
+    def _draw_object(self, obj: DocumentObject, line_width_mm: float, ink: QColor = _INK) -> None:
         if isinstance(obj, ImageObject):
             pixmap = QPixmap.fromImage(QImage.fromData(obj.data))
             if pixmap.isNull():
@@ -232,10 +232,10 @@ class CanvasView(QGraphicsView):
             if obj.fill and obj.stroke_width_mm is None:
                 pen = QPen(Qt.PenStyle.NoPen)  # filled and unstroked, like the rasteriser draws it
             else:
-                pen = QPen(_INK, width)
+                pen = QPen(ink, width)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)  # as the rasteriser strokes it
                 pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            brush = QBrush(_INK) if obj.fill else QBrush(Qt.BrushStyle.NoBrush)
+            brush = QBrush(ink) if obj.fill else QBrush(Qt.BrushStyle.NoBrush)
             item = self.scene().addPath(path, pen, brush)
         item.setData(0, obj.id)
         self._items[obj.id] = item
