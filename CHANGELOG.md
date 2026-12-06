@@ -170,3 +170,11 @@
   after a frame or a job. `wait_until_done` stops a held job with an error instead of waiting forever.
 - Vector header comment corrected: an 8K header fails because the LP5 reads the box as 0.1 mm and refuses
   anything past 1600 (error 6), not for an unknown reason.
+- Import Image: PNG, JPEG, BMP, WebP, GIF and TIFF, kept byte for byte in the `.pyg` in their own format.
+  Sized from the file's DPI where that fits, otherwise 50 mm; centred in the best area; on a layer of its
+  own unless the current one holds only images. EXIF rotation and transparency (as white) are respected.
+- Brightness and contrast per image, in the properties panel, saved with the document and undoable.
+- On a raster layer the canvas draws images as the dots they will burn, at the layer's resolution, using
+  the job's own rendering: what the canvas shows is what is sent.
+- Dithering is Pillow's Floyd–Steinberg everywhere (C instead of pure Python): fast enough to redraw live.
+  Each image is dithered on its own before the layer's paths are drawn over it.

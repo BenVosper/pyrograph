@@ -25,7 +25,12 @@ from PySide6.QtWidgets import (
 )
 
 from ..document import (
+    IMAGE_FILES,
     AddObject,
+    BitmapImportError,
+    Rect,
+    add_image,
+    image_object,
     CommandGroup,
     Document,
     RemoveObject,
@@ -120,6 +125,7 @@ class MainWindow(QMainWindow):
         self.act_new = self._action("&New", self.new_file, keys.New, icons.themed("document-new"))
         self.act_open = self._action("&Open…", self.open_file, keys.Open, icons.themed("document-open"))
         self.act_import = self._action("&Import SVG…", self.import_drawing)
+        self.act_import_image = self._action("Import &Image…", self.import_image)
         self.act_save = self._action("&Save", self.save, keys.Save, icons.themed("document-save"))
         self.act_save_as = self._action("Save &As…", self.save_as, keys.SaveAs)
         self.act_quit = self._action("&Quit", self.close, keys.Quit)
@@ -169,7 +175,7 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
-        file_menu.addActions([self.act_new, self.act_open, self.act_import])
+        file_menu.addActions([self.act_new, self.act_open, self.act_import, self.act_import_image])
         file_menu.addSeparator()
         file_menu.addActions([self.act_save, self.act_save_as])
         file_menu.addSeparator()
@@ -311,6 +317,7 @@ class MainWindow(QMainWindow):
         """
         self._machine = profile
         self.canvas.set_best_area(profile.best_area, profile.safe_zone)
+        self.canvas.set_raster_rule(profile.runs_raster)
         self.layers.set_machine(profile)
         size = (profile.width_mm, profile.height_mm)
         if (self.document.width_mm, self.document.height_mm) != size:
@@ -530,6 +537,24 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self, "Import SVG", "Not understood, left out:\n" + "\n".join(sorted(set(result.skipped)))
             )
+
+    def import_image(self) -> None:
+        """Add a bitmap to the open document, centred in the machine's best area, or on the bed."""
+        path, _ = QFileDialog.getOpenFileName(self, "Import Image", "", IMAGE_FILES)
+        if not path:
+            return
+        machine = self._machine
+        area = machine.best_area if machine is not None and machine.best_area is not None else None
+        if area is None:
+            area = Rect(0.0, 0.0, self.document.width_mm, self.document.height_mm)
+        name = FilePath(path).stem
+        try:
+            obj = image_object(FilePath(path).read_bytes(), area, name=name)
+        except (BitmapImportError, OSError) as error:
+            QMessageBox.critical(self, "Import Image", f"{path}:\n{error}")
+            return
+        self.apply(add_image(self.document, obj, self.canvas.target_layer, layer_name=name))
+        self.canvas.set_selection([obj.id])
 
     def save(self) -> bool:
         if not self.path:
