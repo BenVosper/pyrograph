@@ -332,6 +332,10 @@ class MockTransport:
         self.error = 0
         """The status reply's error byte. 1 is "not in a safe state" — an LP5 with its guard open."""
 
+        self.holds_unsafe_jobs = False
+        """Refuse a job started while :attr:`error` is set, the way an LP5 does: acknowledge it, then hold it
+        (idle, ``w_state`` 4, nothing burns) until it is stopped, even after the error clears."""
+
         self.settings: dict[str, int] = {name: 0 for name in p.SETTING_FIELDS[:20] if name} | {"safe": 1}
         """Device settings as the settings query reports them; a settings write updates them."""
 
@@ -384,6 +388,8 @@ class MockTransport:
             self._replies.append(p.build_frame(p.Func.SETTINGS, [(1, 1), (0, 1), (1, 1), (0, 1), (0, 1), (0, 1)]))
         elif func == p.Func.STOP:
             self._mode, self._rate = p.WorkMode.IDLE, 0
+            if self._w_state == 4:
+                self._w_state = 255  # a stopped job is over, held or not
             self._replies.append(p.build_frame(p.Func.STOP, [(1, 1)]))
         else:
             self._replies.append(p.build_frame(func, [(1, 1)]))
@@ -416,6 +422,8 @@ class MockTransport:
             self._file_id = int.from_bytes(frame[7:11], "big")
             self._mode, self._w_state, self._rate = p.WorkMode.ENGRAVING, 1, 0
             self._passes, self._pass = max(1, frame[4 + 12]), 1
+            if self.holds_unsafe_jobs and self.error:
+                self._mode, self._w_state = p.WorkMode.IDLE, 4
         elif state == p.PrintState.HOLD:
             self._w_state = 4
         elif state == p.PrintState.CONTINUE:

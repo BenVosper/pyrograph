@@ -43,12 +43,6 @@
 - `MockTransport` answers only what the driver asks for; it is no firmware simulator.
 - Only LP2 and LP5 device data is present (`laserpecker.models`); LP3, LP4 and the rest of LDS' device table
   are not filled in.
-- **LP5: a refused job is left held.** With error 1 set (guard open or fan unplugged) the firmware acks print
-  start, beeps and holds the job at `mode 6`, `w_state 4` without firing, and it does **not** resume when the
-  error clears (measured 2026-12-06). The interlock normally stops us getting there, but if a job is ever
-  seen held like this (status races, an error appearing between check and start), send a stop (`0xFF`)
-  rather than waiting, and report it as blocked. `finished` currently treats `w_state 4` as "still running",
-  so `wait_until_done` would wait forever.
 - **Decode LDS' `0x30` point files and test them on an LP5 one day.** It is what LDS sends both an LP5 and an
   LP2 (firmware 3.14+, `data_format_30`) for vectors; LDS' encoder is `svg_to_points_wasm` in the same
   WebAssembly module as `svg2gcode`, so it can be run on test drawings, and both firmwares hold the
@@ -80,23 +74,10 @@
   difference to a butt cap is half a line width, and round is what keeps icon dots alive.
 - Filling uses the even-odd rule for every object; SVG's `fill-rule: nonzero` is not honoured. It differs
   only where a path overlaps itself.
-- **LP5 safe zone.** The firmware only clamps the beam to the 120 × 160 best area (X 20–140, Y ≤ 160); in its
-  outer corners the beam can't reach the bed (a burnt outline faded there). LDS shows a rounded rectangle
-  instead (straight edges on the middle 60% of each side, quadratic corners, only a non-blocking warning).
-  Add a check that warns about, or refuses, a job or frame outside the safe zone, and draw the zone on the
-  canvas. Shape still to settle: LDS' rounded rectangle, or the inscribed ellipse used for testing, pending
-  an LDS burn test (laserpecker-lp5 `docs/test-plan.md`).
-- **LP5 raster power does nothing.** The firmware never applies print start's power to a bitmap job: each dot
-  fires at 255 − grey for depth × 20 µs (read in firmware 8.0.9, and a power 3 and a power 50 square came
-  out the same, 2026-12-06). LDS doesn't fold power into the image either. **But the pixel value does set
-  the output**: a dot burns at `255 − grey`, and a blue grey ramp (0–235) stepped lighter patch by patch,
-  every patch marking (2026-12-06). So power can work on LP5 rasters: keep dithering, but write each burnt
-  pixel as `255 − v` with `v` from the layer's power (0 for 100%), instead of 0. Until then, hide the power
-  field for LP5 raster layers, as speed already is. Works for IR too (the same ramp on metal, 26 kHz).
-  Dots with `v ≤ 15` are skipped.
-- **LP5 vector progress.** For `0x20` jobs the status `rate` is the parser's position in the file, not the
-  motion: it reads 87–93% almost at once and ends at 93%. Show the pass number ("pass 2 of 3") and elapsed
-  time for vector layers instead of a percentage bar.
+- **LP5 safe zone: the shape is LDS', unverified.** The canvas draws LDS' rounded rectangle and framing
+  outside it gives LDS' note, nothing more. Whether its corner curves keep the beam on the bed is still to
+  test (an LDS outline burn, laserpecker-lp5 `docs/test-plan.md`); a tighter shape or a refusal before
+  engraving may follow from that. Only the frame's four corners are checked, as in LDS.
 - **No spooler.** `LaserDevice.run()` blocks until the job is handed over and the caller polls
   `status()`. A queue with priorities (`docs/architecture.md`) is only worth building once the GUI
   needs to stay responsive.

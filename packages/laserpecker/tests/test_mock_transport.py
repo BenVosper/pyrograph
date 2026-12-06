@@ -72,3 +72,19 @@ def test_free_mode_round_trip_changes_nothing_else():
     assert device.set_free_mode(True)["free"] == 1
     after = device.set_free_mode(False)
     assert after == before
+
+
+def test_a_held_job_with_an_error_is_stopped_instead_of_waited_for():
+    """An LP5 holds a job it refuses to start and never resumes it; waiting would never end."""
+    import pytest
+
+    from laserpecker.transport import TransportError
+
+    device = _device()
+    device.transport.holds_unsafe_jobs = True
+    device.transport.error = 1
+    device.engrave_image(Image.linear_gradient("L"), x_mm=0, y_mm=0, width_mm=5)
+    assert device.status().held
+    with pytest.raises(TransportError, match="held the job"):
+        device.wait_until_done(poll=0)
+    assert device.status().finished, "the held job was not stopped"
