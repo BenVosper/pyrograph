@@ -86,6 +86,14 @@
   Add a check that warns about, or refuses, a job or frame outside the safe zone, and draw the zone on the
   canvas. Shape still to settle: LDS' rounded rectangle, or the inscribed ellipse used for testing, pending
   an LDS burn test (laserpecker-lp5 `docs/test-plan.md`).
+- **LP5 raster power does nothing.** The firmware never applies print start's power to a bitmap job: each dot
+  fires at 255 − grey for depth × 20 µs (read in firmware 8.0.9, and a power 3 and a power 50 square came
+  out the same, 2026-12-06). LDS doesn't fold power into the image either. **But the pixel value does set
+  the output**: a dot burns at `255 − grey`, and a blue grey ramp (0–235) stepped lighter patch by patch,
+  every patch marking (2026-12-06). So power can work on LP5 rasters: keep dithering, but write each burnt
+  pixel as `255 − v` with `v` from the layer's power (0 for 100%), instead of 0. Until then, hide the power
+  field for LP5 raster layers, as speed already is. Works for IR too (the same ramp on metal, 26 kHz).
+  Dots with `v ≤ 15` are skipped.
 - **LP5 vector progress.** For `0x20` jobs the status `rate` is the parser's position in the file, not the
   motion: it reads 87–93% almost at once and ends at 93%. Show the pass number ("pass 2 of 3") and elapsed
   time for vector layers instead of a percentage bar.
