@@ -180,3 +180,5 @@
   Each image is dithered on its own before the layer's paths are drawn over it.
 - Abort works: the button raised "native Qt signal instance 'abort_requested' is not callable" and never
   reached the worker (it was passed as `clicked=`, which PySide calls).
+- Quitting during a job asks, then stops the job before closing. A watchdog process stops the engraver if
+  PyroGraph crashes or is killed while connected over USB.
