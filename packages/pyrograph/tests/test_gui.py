@@ -1893,3 +1893,14 @@ def test_brightness_in_the_properties_panel_is_one_undoable_edit(window):
     assert window.document.object(image.id).brightness == 40
     window.undo()
     assert window.document.object(image.id).brightness == 0
+
+def test_the_abort_button_reaches_the_worker(app):
+    """It used to raise "native Qt signal instance 'abort_requested' is not callable" and abort nothing."""
+    panel = DevicePanel()
+    heard: list[bool] = []
+    panel.abort_requested.connect(lambda: heard.append(True))
+    panel.abort_button.setEnabled(True)
+    panel.abort_button.click()
+    assert heard == [True]
+    panel.shutdown()
+

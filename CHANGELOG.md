@@ -178,3 +178,5 @@
   the job's own rendering: what the canvas shows is what is sent.
 - Dithering is Pillow's Floyd–Steinberg everywhere (C instead of pure Python): fast enough to redraw live.
   Each image is dithered on its own before the layer's paths are drawn over it.
+- Abort works: the button raised "native Qt signal instance 'abort_requested' is not callable" and never
+  reached the worker (it was passed as `clicked=`, which PySide calls).
