@@ -10,7 +10,8 @@
   unknown, never reproduced. Preview, `w_state 255`, BLE sessions and transport switching were all ruled out.
 - **Line/fill format (`0x40`)** — 6 bytes per line, undecoded. The LP2's way to vector jobs; the LP5 uses
   G-code files (`0x20`) instead.
-- **`w_state` semantics** beyond "1 while engraving, 255 after a job, 0 on a fresh boot".
+- **`w_state` semantics** beyond "1 while engraving, 255 after a job, 0 on a fresh boot, 4 for a job the LP5
+  refused or paused" (laserpecker-lp5 `docs/device-notes.md`).
 - **Settings write (`0x06`)** is implemented from the LDS code but never sent to a device. Untested.
 - **Focus / Z-axis (`0x02` state 6, 11)** untested — moves hardware, so test with care.
 - **Firmware update (`0xDD`)** documented, deliberately not implemented.
@@ -42,15 +43,20 @@
 - `MockTransport` answers only what the driver asks for; it is no firmware simulator.
 - Only LP2 and LP5 device data is present (`laserpecker.models`); LP3, LP4 and the rest of LDS' device table
   are not filled in.
-- LP5: whether the machine itself refuses to fire while it reports "not in a safe state" is untested.
+- **LP5: a refused job is left held.** With error 1 set (guard open or fan unplugged) the firmware acks print
+  start, beeps and holds the job at `mode 6`, `w_state 4` without firing, and it does **not** resume when the
+  error clears (measured 2026-12-06). The interlock normally stops us getting there, but if a job is ever
+  seen held like this (status races, an error appearing between check and start), send a stop (`0xFF`)
+  rather than waiting, and report it as blocked. `finished` currently treats `w_state 4` as "still running",
+  so `wait_until_done` would wait forever.
 - **Decode LDS' `0x30` point files and test them on an LP5 one day.** It is what LDS sends both an LP5 and an
   LP2 (firmware 3.14+, `data_format_30`) for vectors; LDS' encoder is `svg_to_points_wasm` in the same
   WebAssembly module as `svg2gcode`, so it can be run on test drawings, and both firmwares hold the
   decoder. It would give the LP2 vectors too (its firmware has no G-code). The LP5 keeps `0x20` as default.
 - LP5 vector jobs go as G-code files (`0x20`), verified on the machine (2026-12-05). LDS itself sends
   vectors to an LP5 as `0x30` point files (WebAssembly `svg_to_points_wasm`, undecoded) and uses `0x20`
-  for relief and metal cutting; `0x20` is the readable one. Not yet tried: the IR laser on a vector job,
-  hatched fills on the machine, large files.
+  for relief and metal cutting; `0x20` is the readable one. The IR laser has burnt a vector job (text, with
+  the 254 dpi header). Not yet tried: hatched fills on the machine, large files.
 - The file-ID query lists no files on an LP5, before or after an acknowledged upload; on the LP2 it lists
   them. Either the LP5 answers it differently or keeps no files.
 - **Material data, paper, 20 mm motif at 254 dpi:** power 15 / depth 30 leaves nothing at all; power 30 /
@@ -74,6 +80,15 @@
   difference to a butt cap is half a line width, and round is what keeps icon dots alive.
 - Filling uses the even-odd rule for every object; SVG's `fill-rule: nonzero` is not honoured. It differs
   only where a path overlaps itself.
+- **LP5 safe zone.** The firmware only clamps the beam to the 120 × 160 best area (X 20–140, Y ≤ 160); in its
+  outer corners the beam can't reach the bed (a burnt outline faded there). LDS shows a rounded rectangle
+  instead (straight edges on the middle 60% of each side, quadratic corners, only a non-blocking warning).
+  Add a check that warns about, or refuses, a job or frame outside the safe zone, and draw the zone on the
+  canvas. Shape still to settle: LDS' rounded rectangle, or the inscribed ellipse used for testing, pending
+  an LDS burn test (laserpecker-lp5 `docs/test-plan.md`).
+- **LP5 vector progress.** For `0x20` jobs the status `rate` is the parser's position in the file, not the
+  motion: it reads 87–93% almost at once and ends at 93%. Show the pass number ("pass 2 of 3") and elapsed
+  time for vector layers instead of a percentage bar.
 - **No spooler.** `LaserDevice.run()` blocks until the job is handed over and the caller polls
   `status()`. A queue with priorities (`docs/architecture.md`) is only worth building once the GUI
   needs to stay responsive.
