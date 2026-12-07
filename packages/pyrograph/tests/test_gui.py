@@ -1894,6 +1894,24 @@ def test_brightness_in_the_properties_panel_is_one_undoable_edit(window):
     window.undo()
     assert window.document.object(image.id).brightness == 0
 
+
+def test_the_test_grid_tool_places_a_grid_and_selects_it(window, monkeypatch):
+    from pyrograph.document import LaserParams, Point
+    from pyrograph.gui import dialogs
+    from pyrograph.testcard import PowerDepthGrid
+
+    def answer(parent, at, profile, layers_in_use):
+        return PowerDepthGrid([40, 80], [10], LaserParams()).place(at, None, layers_in_use)
+
+    monkeypatch.setattr(dialogs, "ask_test_grid", answer)
+    before = len(window.document.layers)
+    window.canvas.place_requested.emit("testgrid", Point(30.0, 30.0))
+    assert len(window.document.layers) == before + 2
+    assert len(window.canvas.selection) == 2, "the grid is selected, ready to drag"
+    window.undo()
+    assert len(window.document.layers) == before
+
+
 def test_the_abort_button_reaches_the_worker(app):
     """It used to raise "native Qt signal instance 'abort_requested' is not callable" and abort nothing."""
     panel = DevicePanel()
@@ -1903,6 +1921,7 @@ def test_the_abort_button_reaches_the_worker(app):
     panel.abort_button.click()
     assert heard == [True]
     panel.shutdown()
+
 
 def test_closing_the_device_mid_job_stops_the_engraver(app):
     """The program is closing while a job burns: the job must not carry on with nobody to stop it."""

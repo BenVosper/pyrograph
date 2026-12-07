@@ -413,6 +413,12 @@ class MainWindow(QMainWindow):
             self.apply(CommandGroup([RemoveObject(i) for i in self.canvas.selection]))
 
     def _place(self, kind: str, point) -> None:
+        if kind == "testgrid":
+            placed = dialogs.ask_test_grid(self, point, self._machine, len(self.document.layers))
+            if placed is not None:
+                self.apply(placed.command)
+                self.canvas.set_selection(placed.object_ids)
+            return
         obj = dialogs.ASK[kind](self, point)
         if obj is not None:
             self.apply(AddObject(self.canvas.target_layer, obj))

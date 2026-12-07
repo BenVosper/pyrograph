@@ -39,10 +39,20 @@ missing from what exists; this file holds what does not exist yet at all.
 
 - **Spooler** — the queue from `docs/architecture.md`: several jobs, priorities, a running one that can be paused
   while the next is prepared. The architecture is designed for it; nothing is built.
-- **Simulation and time estimate** — show the dithered result and how long it will burn *before* uploading. Worth
-  most on the LP2, where the upload alone takes minutes.
+- **Simulation and time estimate** — the canvas shows the dithered result now; a burn time for the whole job,
+  before uploading, would be the other half. Measured on an LP5 so far: every pixel of a raster's rectangle is
+  visited (about 0.1 ms each, white included), each fired dot settles (300 µs blue, 500 µs IR) and dwells
+  depth × 20 µs, and each layer costs about 1.5 s to start. Vector jobs move at print start's speed, or the
+  depth curve's when that is 0. Worth checking against a few real jobs before trusting it.
+- **Less white to scan on raster jobs** — an LP5 moves the galvo to every pixel of a raster's rectangle, white
+  ones included (about 0.1 ms each), so white space costs time. Options: split a raster layer into one job per
+  cluster of content, so the gaps between images aren't scanned; leave out bands that are entirely white
+  (each extra job costs a start, about 1.5 s); or decode the line format (`0x40`) LDS uses for black-and-white
+  fills, which only carries the burnt runs. LDS' `image_to_line_byte` (WASM) can be run to decode it; it would
+  help logos and thresholded art far more than dithered photos.
 - **Material library** — power, depth, passes and speed per material and thickness, applied to a layer with one
-  click. The paper measurements in `TODO.md` would be the first entry.
+  click. The paper measurements in `TODO.md` would be the first entry; the test grid is how the rest would be
+  found.
 - **Placements / repeat positions** — engrave the same motif at n positions on the bed without duplicating objects.
 - **Registration marks** — align a workpiece that was moved or is being engraved a second time.
 - **Camera** — a webcam over the bed showing the workpiece under the design. MeerK40t does the perspective

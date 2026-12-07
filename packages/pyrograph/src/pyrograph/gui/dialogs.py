@@ -1,4 +1,4 @@
-"""The small dialogs: text, QR code, barcode, array.
+"""The small dialogs: text, QR code, barcode, array, test grid.
 
 Each one asks for what a generator needs and returns a finished
 :class:`~pyrograph.document.DocumentObject` — or ``None`` when it was cancelled. Keeping the object
@@ -10,12 +10,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFontComboBox,
     QFormLayout,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QSpinBox,
@@ -23,7 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..codes import BARCODE_SYMBOLOGIES, barcode, qr_code
-from ..document import DocumentObject, Point, TextObject, Transform
+from ..document import DocumentObject, LaserParams, Point, TextObject, Transform
+from ..testcard import Placed, PowerDepthGrid, ResolutionLadder, parse_numbers
 from . import fonts
 
 
@@ -157,6 +160,113 @@ def ask_array(parent, spacing_mm: float) -> tuple[int, int, float, float] | None
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return columns.value(), rows.value(), dx.value(), dy.value()
+
+
+def label_font() -> str | None:
+    """A font file for test-grid labels: the application's own family if it has a file, else any."""
+    path = fonts.path_for(QApplication.font().family())
+    if path is None:
+        table = fonts.families()
+        path = next(iter(table.values()), None) if table else None
+    return path
+
+
+def ask_test_grid(parent, at: Point, profile=None, layers_in_use: int = 0) -> Placed | None:
+    """A power × depth grid or a resolution ladder, with its top-left corner at ``at``.
+
+    ``profile`` is the connected machine's (:class:`~pyrograph.devices.DeviceProfile`), for its lasers and
+    named resolutions; without one, the blue laser and the LP5's resolutions are offered.
+    """
+    dialog = _Dialog(parent, "Test grid")
+    kind = QComboBox()
+    kind.addItem("Power × depth", "grid")
+    kind.addItem("Resolution", "ladder")
+
+    lasers = list(profile.lasers) if profile is not None and profile.lasers else []
+    laser = QComboBox()
+    for option in lasers:
+        laser.addItem(option.label, option)
+    if not lasers:
+        laser.addItem("450 nm", None)
+    frequency = QSpinBox(minimum=26, maximum=60, value=26, suffix=" kHz")
+    presets = list(profile.dpi_presets) if profile is not None and profile.dpi_presets else [
+        ("1K", 254.0), ("2K", 508.0), ("4K", 846.66666), ("8K", 1270.0)
+    ]
+    resolution = QComboBox()
+    for name, dpi in presets:
+        resolution.addItem(name, dpi)
+    resolution.setCurrentIndex(min(1, len(presets) - 1))
+
+    powers = QLineEdit("40, 60, 80, 100")
+    powers.setToolTip("Power for each column, in %, separated by commas")
+    depths = QLineEdit("5, 10, 20, 40")
+    depths.setToolTip("Depth for each row, separated by commas. On an LP5 depth is the time each dot burns.")
+    patch = QDoubleSpinBox(minimum=2.0, maximum=30.0, value=5.0, decimals=1, suffix=" mm")
+    density = QSpinBox(minimum=5, maximum=100, value=100, singleStep=5, suffix=" %")
+    density.setToolTip(
+        "How many of each patch's dots burn. 100 % is solid, for the darkest mark; lower scatters single "
+        "dots, to see whether they stay apart or run together."
+    )
+    power = QSpinBox(minimum=1, maximum=100, value=80, suffix=" %")
+    depth = QSpinBox(minimum=1, maximum=100, value=10)
+    ladder_note = QLabel(", ".join(name for name, _dpi in presets))
+
+    form = dialog.form
+    form.addRow("Kind", kind)
+    form.addRow("Laser", laser)
+    form.addRow("Frequency", frequency)
+    form.addRow("Powers", powers)
+    form.addRow("Depths", depths)
+    form.addRow("Resolution", resolution)
+    form.addRow("Patch size", patch)
+    form.addRow("Dot density", density)
+    form.addRow("Power", power)
+    form.addRow("Depth", depth)
+    form.addRow("Resolutions", ladder_note)
+
+    def base() -> LaserParams:
+        option = laser.currentData()
+        params = LaserParams(dpi=resolution.currentData(), power=power.value(), depth=depth.value())
+        if option is not None:
+            params.laser_nm = option.wavelength_nm
+            if option.frequency_khz is not None:
+                params.frequency_khz = frequency.value()
+        return params
+
+    def build():
+        """The grid the fields describe; raises ValueError for a field to fix."""
+        if kind.currentData() == "grid":
+            return PowerDepthGrid(
+                parse_numbers(powers.text(), 1, 100),
+                parse_numbers(depths.text(), 1, 100),
+                base(),
+                density=density.value(),
+                patch_mm=patch.value(),
+            )
+        return ResolutionLadder([dpi for _name, dpi in presets], base(), names={dpi: name for name, dpi in presets})
+
+    def refresh() -> None:
+        grid = kind.currentData() == "grid"
+        option = laser.currentData()
+        for widget, show in (
+            (frequency, option is not None and option.frequency_khz is not None),
+            (powers, grid), (depths, grid), (resolution, grid), (patch, grid), (density, grid),
+            (power, not grid), (depth, not grid), (ladder_note, not grid),
+        ):
+            form.setRowVisible(widget, show)
+
+    for signal in (kind.currentIndexChanged, laser.currentIndexChanged):
+        signal.connect(lambda *_: refresh())
+    refresh()
+    while True:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        try:
+            card = build()
+        except ValueError as error:
+            QMessageBox.information(parent, "Test grid", f"Check the numbers: {error}.")
+            continue
+        return card.place(at, label_font(), layers_in_use)
 
 
 ASK = {"text": ask_text, "qr": ask_qr, "barcode": ask_barcode}

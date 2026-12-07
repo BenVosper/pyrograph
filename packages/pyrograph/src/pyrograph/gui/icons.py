@@ -11,7 +11,7 @@ everywhere and looking native beats looking hand-drawn.
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 SIZE = 24
 
@@ -94,6 +94,16 @@ def _barcode(painter: QPainter) -> None:
         painter.fillRect(QRectF(x, 5, width, 14), colour)
 
 
+def _testgrid(painter: QPainter) -> None:
+    """A 3 × 3 grid of patches getting darker towards one corner."""
+    colour = QColor(painter.pen().color())
+    for row in range(3):
+        for column in range(3):
+            shade = QColor(colour)
+            shade.setAlphaF(0.3 + 0.7 * (row + column) / 4)
+            painter.fillRect(QRectF(4 + column * 6, 4 + row * 6, 4.5, 4.5), shade)
+
+
 _DRAW = {
     "select": _arrow,
     "pan": _hand,
@@ -105,6 +115,7 @@ _DRAW = {
     "text": _text,
     "qr": _qr,
     "barcode": _barcode,
+    "testgrid": _testgrid,
 }
 
 

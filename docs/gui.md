@@ -156,6 +156,25 @@ The properties panel's *Image* box has brightness and contrast, −100…100, as
 the other fields, a change applies once it has settled, or when the slider is let go, so a drag is one undo
 step.
 
+## Test grids
+
+The *Test grid* tool (M), after Barcode, finds the settings for a new surface. Click where the grid should
+go; the dialog asks for the kind, the laser (and IR frequency) and the numbers.
+The grid lands with its top-left corner at the click, selected, so it can be dragged and resized like
+anything else; placing it is one undo step.
+
+* **Power × depth**: powers across, depths down (typed as lists, "40, 60, 80, 100"), at one resolution and
+  one dot density. At 100 % every dot of a patch burns, for the darkest mark a setting makes; lower
+  densities scatter single dots, to see whether they stay apart or merge. Use the lowest depth that gives a
+  full, clean dot: on an LP5 depth is the time every dot burns.
+* **Resolution**: one strip per resolution the machine names (1K … 8K) at one power and depth: a grey ramp
+  over bars whose period halves block by block. Use the lowest resolution whose ramp is smooth and whose
+  bars survive; each step up costs up to four times the dots.
+
+Each patch or strip is a layer of its own, because power, depth and resolution are layer settings, so a
+grid adds layers after the existing ones. Labels go on one more, traced, layer, if a font file is found,
+and it is the grid's first layer: layers burn in order, so a grid aborted half way still has its labels.
+
 ## The layer list
 
 Each layer opens to list its objects, in the document's order: the first is the bottom of the stack, the

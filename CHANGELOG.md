@@ -178,6 +178,9 @@
   the job's own rendering: what the canvas shows is what is sent.
 - Dithering is Pillow's Floyd–Steinberg everywhere (C instead of pure Python): fast enough to redraw live.
   Each image is dithered on its own before the layer's paths are drawn over it.
+- Test grid tool (M): places a power × depth grid or a resolution ladder where clicked, each patch on a layer
+  with its own settings at a chosen dot density, labelled (the labels burn first), selected for moving or
+  resizing.
 - Abort works: the button raised "native Qt signal instance 'abort_requested' is not callable" and never
   reached the worker (it was passed as `clicked=`, which PySide calls).
 - Quitting during a job asks, then stops the job before closing. A watchdog process stops the engraver if

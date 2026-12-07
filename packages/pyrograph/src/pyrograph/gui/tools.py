@@ -255,7 +255,7 @@ class PolylineTool(Tool):
 
 
 class PlaceTool(Tool):
-    """Ask for a text, a QR code or a barcode, then drop it where it was clicked.
+    """Ask for a text, a QR code, a barcode or a test grid, then drop it where it was clicked.
 
     The dialog itself belongs to the window — a canvas that opens dialogs is a canvas that cannot be
     tested without a screen — so the tool only reports the click.
@@ -280,9 +280,11 @@ SHORTCUTS = {
     "text": "T",
     "qr": "Q",
     "barcode": "B",
+    "testgrid": "M",
 }
 """One key per tool. Select is V and pan is H (hand), as in Illustrator, Figma and most editors that
-followed them; the rest are the tool's initial, polyGon excepted, since P is the polyline's."""
+followed them; the rest are the tool's initial, polyGon excepted, since P is the polyline's, and the test
+grid, M for material test, since G is the polygon's."""
 
 
 def build_tools() -> list[Tool]:
@@ -298,6 +300,7 @@ def build_tools() -> list[Tool]:
         PlaceTool("text", "Text"),
         PlaceTool("qr", "QR code"),
         PlaceTool("barcode", "Barcode"),
+        PlaceTool("testgrid", "Test grid"),
     ]
     for tool in tools:
         tool.shortcut = SHORTCUTS.get(tool.name, "")
