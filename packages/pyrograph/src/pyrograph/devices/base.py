@@ -71,14 +71,16 @@ class DeviceStatus:
 class FrameShape(Enum):
     """What a frame traces on the work, given the bounding box of what will burn.
 
-    The box is the default and what every machine can do. The other two are for lining up round work —
-    a coin, a token — where a box's corners hang off the piece: the centre is LDS' "Center point" mode, a
-    dot on the box's centre; the circle is the largest one inside the box, which sits on the rim of a
-    round piece of the box's width."""
+    The box is the default and what every machine can do. The centre and the circle are for lining up
+    round work — a coin, a token — where a box's corners hang off the piece: the centre is LDS' "Center
+    point" mode, a dot on the box's centre; the circle is the largest one inside the box, which sits on the
+    rim of a round piece of the box's width. The outline traces the design itself, every shape as drawn and
+    every image as its box (:func:`~pyrograph.job.frame_outlines`), as LDS' vector preview does."""
 
     BOX = "box"
     CENTRE = "centre"
     CIRCLE = "circle"
+    OUTLINE = "outline"
 
 
 CENTRE_DOT_MM = 0.1
@@ -88,7 +90,9 @@ CENTRE_DOT_MM = 0.1
 def frame_points(bounds: Rect, shape: FrameShape, segments: int = 72) -> list[Point]:
     """The points ``shape`` passes through on ``bounds``, in order: the closed box, the single centre, or
     ``segments`` points round the inscribed circle, closed, starting at the top and going clockwise on
-    screen."""
+    screen. Not the outline, which comes from the design rather than its box (:func:`frame_lines`)."""
+    if shape is FrameShape.OUTLINE:
+        raise ValueError("an outline frame is traced from the design, not from its box")
     cx, cy = bounds.x + bounds.width / 2, bounds.y + bounds.height / 2
     if shape is FrameShape.CENTRE:
         return [Point(cx, cy)]
@@ -105,6 +109,18 @@ def frame_points(bounds: Rect, shape: FrameShape, segments: int = 72) -> list[Po
         Point(bounds.x, bottom),
         Point(bounds.x, bounds.y),
     ]
+
+
+def frame_lines(
+    bounds: Rect, shape: FrameShape, outlines: list[list[Point]] | None = None, segments: int = 72
+) -> list[list[Point]]:
+    """The polylines a frame of ``shape`` traces: the design's ``outlines`` for the outline, which it then
+    needs, else the one line :func:`frame_points` gives."""
+    if shape is FrameShape.OUTLINE:
+        if not outlines:
+            raise ValueError("an outline frame needs the design's outlines")
+        return outlines
+    return [frame_points(bounds, shape, segments)]
 
 
 @dataclass(frozen=True)
@@ -289,12 +305,15 @@ class DeviceProfile:
         )
         return all(self.in_safe_zone(corner) for corner in corners)
 
-    def frame_in_safe_zone(self, bounds: Rect, shape: FrameShape = FrameShape.BOX) -> bool:
+    def frame_in_safe_zone(
+        self, bounds: Rect, shape: FrameShape = FrameShape.BOX, outlines: list[list[Point]] | None = None
+    ) -> bool:
         """Whether a frame of ``shape`` on ``bounds`` stays in the safe zone. For the box that is LDS' check,
-        its four corners; for the others the points they trace."""
+        its four corners; for the others the points they trace (the design's ``outlines`` for the outline)."""
         if shape is FrameShape.BOX:
             return self.box_in_safe_zone(bounds)
-        return all(self.in_safe_zone(point) for point in frame_points(bounds, shape))
+        lines = frame_lines(bounds, shape, outlines)
+        return all(self.in_safe_zone(point) for line in lines for point in line)
 
     def nearest_dpi(self, dpi: float) -> float:
         """The supported resolution closest to ``dpi`` — a layer may ask for anything.
@@ -343,8 +362,17 @@ class LaserDevice(Protocol):
 
     def status(self) -> DeviceStatus: ...
 
-    def frame(self, bounds: Rect, power: int = 1, shape: FrameShape = FrameShape.BOX) -> str:
+    def frame(
+        self,
+        bounds: Rect,
+        power: int = 1,
+        shape: FrameShape = FrameShape.BOX,
+        outlines: list[list[Point]] | None = None,
+    ) -> str:
         """Trace a bounding box with the laser at low power, so the workpiece can be aligned.
+
+        ``outlines`` are the design's own lines (:func:`~pyrograph.job.frame_outlines`), which the outline
+        shape traces and the others ignore.
 
         ``shape`` is what is traced on the box (:class:`FrameShape`); one the machine can't trace
         (:attr:`DeviceProfile.frame_shapes`) raises :class:`ValueError` before anything is sent. Returns a

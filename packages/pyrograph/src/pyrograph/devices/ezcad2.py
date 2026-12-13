@@ -13,7 +13,7 @@ from ezcad2 import protocol as lmc
 
 from ..document import Point, Rect
 from ..job import VectorJob
-from .base import DeviceProfile, DeviceState, DeviceStatus, FrameShape, frame_points
+from .base import DeviceProfile, DeviceState, DeviceStatus, FrameShape, frame_lines
 
 
 def profile_for(lens: Lens, name: str = "Galvo (EZCad2)") -> DeviceProfile:
@@ -83,11 +83,18 @@ class GalvoAdapter:
             return DeviceStatus(DeviceState.RUNNING, message="marking")
         return DeviceStatus(DeviceState.IDLE)
 
-    def frame(self, bounds: Rect, power: int = 1, shape: FrameShape = FrameShape.BOX) -> str:
-        """Trace the box, its centre or its inscribed circle with the red pointer. The pointer goes wherever
-        it is sent, so every shape is drawn as it is. ``power`` is ignored — the pointer has none."""
+    def frame(
+        self,
+        bounds: Rect,
+        power: int = 1,
+        shape: FrameShape = FrameShape.BOX,
+        outlines: list[list[Point]] | None = None,
+    ) -> str:
+        """Trace the box, its centre, its inscribed circle or the design's outlines with the red pointer. The
+        pointer goes wherever it is sent, so every shape is drawn as it is; it can't be switched off between
+        two outlines, so the jumps between them show too. ``power`` is ignored — the pointer has none."""
         centre = self._centre_of(bounds)
-        self.driver.light([self._to_field(frame_points(bounds, shape), centre)])
+        self.driver.light([self._to_field(line, centre) for line in frame_lines(bounds, shape, outlines)])
         return ""
 
     def stop_frame(self) -> None:

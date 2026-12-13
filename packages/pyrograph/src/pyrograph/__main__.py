@@ -109,7 +109,10 @@ def cmd_frame(args) -> int:
     device = _open_device(args)
     size = f"{bounds.width:.1f}x{bounds.height:.1f} mm"
     print(f"tracing the {shape.value} of {size} at ({bounds.x:.1f}, {bounds.y:.1f})")
-    device.frame(bounds, args.power, shape)
+    from .job import frame_outlines
+
+    outlines = frame_outlines(document) if shape is FrameShape.OUTLINE else None
+    device.frame(bounds, args.power, shape, outlines)
     device.close()
     return 0
 
@@ -191,9 +194,9 @@ def main(argv: list[str] | None = None) -> int:
     frame.add_argument("--power", type=int, default=1)
     frame.add_argument(
         "--shape",
-        choices=("box", "centre", "circle"),
+        choices=("box", "centre", "circle", "outline"),
         default="box",
-        help="trace the box, a dot on its centre, or the largest circle inside it",
+        help="trace the box, a dot on its centre, the largest circle inside it, or the design's outlines",
     )
     frame.set_defaults(func=cmd_frame)
 

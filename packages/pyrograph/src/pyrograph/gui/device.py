@@ -46,7 +46,7 @@ from ..devices import (
     LaserPeckerDevice,
 )
 from ..document import Document, Rect
-from ..job import build_raster_job, build_vector_job, is_relief
+from ..job import build_raster_job, build_vector_job, frame_outlines, is_relief
 from ..relief import build_relief_job
 from . import icons
 from .discovery import PortWatcher
@@ -86,6 +86,10 @@ _FRAME_SHAPES = {
         "Circle",
         "The largest circle inside the bounding box: it sits on the rim of a coin or other round piece "
         "as wide as the design",
+    ),
+    FrameShape.OUTLINE: (
+        "Outline",
+        "The design itself: every shape and text along its outline, every image as its box",
     ),
 }
 """What the frame-shape menu offers, as ``shape: (label, tooltip)``, the default first."""
@@ -356,8 +360,8 @@ class DeviceWorker(QObject):
             self._watchdog.disarm()
             self._watchdog = None
 
-    @Slot(object, int, object)
-    def frame(self, bounds, power: int, shape=FrameShape.BOX) -> None:
+    @Slot(object, int, object, object)
+    def frame(self, bounds, power: int, shape=FrameShape.BOX, outlines=None) -> None:
         if self.device is None:
             return
         # Not checked against ``blocked``: that is about burning. Framing at the lowest power with the
@@ -365,7 +369,7 @@ class DeviceWorker(QObject):
         self._framing, self._traced = True, False
         self.framing.emit(True)
         try:
-            note = self.device.frame(bounds, power, shape)
+            note = self.device.frame(bounds, power, shape, outlines)
             if note:
                 self.noted.emit(note)
         except Exception as error:
@@ -644,8 +648,9 @@ class DevicePanel(QWidget):
     open_requested = Signal(str, str, str)
     close_requested = Signal()
     scan_requested = Signal()
-    frame_requested = Signal(object, int, object)
-    """Bounds, power and :class:`~pyrograph.devices.FrameShape`."""
+    frame_requested = Signal(object, int, object, object)
+    """Bounds, power, :class:`~pyrograph.devices.FrameShape`, and the design's outlines for the outline
+    shape (``None`` for the others)."""
     stop_frame_requested = Signal()
     engrave_requested = Signal(object, str, int)
     pause_requested = Signal(bool)
@@ -1014,10 +1019,12 @@ class DevicePanel(QWidget):
             QMessageBox.information(self, "Frame", "Nothing to frame — the document is empty.")
             return
         shape = self.frame_shape
-        if self._profile is not None and not self._profile.frame_in_safe_zone(bounds, shape):
+        # Worked out here, from the document as it is now: the worker gets lines, not a document to read.
+        outlines = frame_outlines(self._document) if shape is FrameShape.OUTLINE else None
+        if self._profile is not None and not self._profile.frame_in_safe_zone(bounds, shape, outlines):
             # LDS' check and wording: a note, not a refusal — the frame still runs.
             self.notice.emit(OUTSIDE_SAFE_ZONE)
-        self.frame_requested.emit(bounds, 1, shape)
+        self.frame_requested.emit(bounds, 1, shape, outlines)
 
     def set_frame_shape(self, shape: FrameShape) -> None:
         """Choose what Frame traces. Not remembered between runs: the box is where every session starts."""
