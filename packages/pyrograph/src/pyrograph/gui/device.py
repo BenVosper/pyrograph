@@ -15,7 +15,8 @@ from __future__ import annotations
 import copy
 import time
 
-from PySide6.QtCore import QCoreApplication, QObject, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QThread, QTimer, Signal, Slot
+from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -25,18 +26,29 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
     QSpinBox,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ..devices import DeviceProfile, DeviceState, DeviceStatus, GalvoAdapter, LaserDevice, LaserPeckerDevice
+from ..devices import (
+    DeviceProfile,
+    DeviceState,
+    DeviceStatus,
+    FrameShape,
+    GalvoAdapter,
+    LaserDevice,
+    LaserPeckerDevice,
+)
 from ..document import Document, Rect
 from ..job import build_raster_job, build_vector_job, is_relief
 from ..relief import build_relief_job
+from . import icons
 from .discovery import PortWatcher
 
 POLL_MS = 1000
@@ -63,6 +75,20 @@ _ACTIVE = (DeviceState.RUNNING, DeviceState.PAUSED)
 
 OUTSIDE_SAFE_ZONE = "Out of the optimal laser engraving area — the beam may not reach the bed in the corners"
 """Said when a frame's corners leave the machine's safe zone; LDS' words, plus why it matters."""
+
+_FRAME_SHAPES = {
+    FrameShape.BOX: ("Box", "Trace the bounding box of everything that burns"),
+    FrameShape.CENTRE: (
+        "Centre point",
+        "A dot on the centre of the bounding box, to line up a mark on the work",
+    ),
+    FrameShape.CIRCLE: (
+        "Circle",
+        "The largest circle inside the bounding box: it sits on the rim of a coin or other round piece "
+        "as wide as the design",
+    ),
+}
+"""What the frame-shape menu offers, as ``shape: (label, tooltip)``, the default first."""
 
 UNKNOWN = -1
 """Percentage stand-in for a device that cannot say how far it has come; drawn as a busy bar."""
@@ -127,6 +153,9 @@ class DeviceWorker(QObject):
     status = Signal(object)
     progress = Signal(str, int)
     failed = Signal(str)
+    noted = Signal(str)
+    """A passing word that needs no answer, for the status bar: how a frame was traced, where it differs
+    from what was asked."""
     warned = Signal(str)
     """Something is wrong but the work goes on — a missing correction file, geometry left out of a job.
 
@@ -327,8 +356,8 @@ class DeviceWorker(QObject):
             self._watchdog.disarm()
             self._watchdog = None
 
-    @Slot(object, int)
-    def frame(self, bounds, power: int) -> None:
+    @Slot(object, int, object)
+    def frame(self, bounds, power: int, shape=FrameShape.BOX) -> None:
         if self.device is None:
             return
         # Not checked against ``blocked``: that is about burning. Framing at the lowest power with the
@@ -336,7 +365,9 @@ class DeviceWorker(QObject):
         self._framing, self._traced = True, False
         self.framing.emit(True)
         try:
-            self.device.frame(bounds, power)
+            note = self.device.frame(bounds, power, shape)
+            if note:
+                self.noted.emit(note)
         except Exception as error:
             self._set_framing(False)
             self.failed.emit(str(error))
@@ -613,7 +644,8 @@ class DevicePanel(QWidget):
     open_requested = Signal(str, str, str)
     close_requested = Signal()
     scan_requested = Signal()
-    frame_requested = Signal(object, int)
+    frame_requested = Signal(object, int, object)
+    """Bounds, power and :class:`~pyrograph.devices.FrameShape`."""
     stop_frame_requested = Signal()
     engrave_requested = Signal(object, str, int)
     pause_requested = Signal(bool)
@@ -681,6 +713,23 @@ class DevicePanel(QWidget):
 
         self.frame_button = QPushButton("Frame", clicked=self.frame)
         self.frame_button.setToolTip("Trace the outline at low power so the workpiece can be lined up")
+        # What the frame traces: out of the way beside the button, since the box is nearly always right.
+        # Its icon is the shape chosen, so a frame that will trace a circle says so before it is pressed.
+        self.frame_shape = FrameShape.BOX
+        self.frame_shape_button = QToolButton(autoRaise=True)
+        self.frame_shape_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        shapes = QMenu(self.frame_shape_button)
+        shapes.setToolTipsVisible(True)
+        group = QActionGroup(shapes)
+        self._frame_shape_actions = {}
+        for shape, (label, tip) in _FRAME_SHAPES.items():
+            action = shapes.addAction(label)
+            action.setCheckable(True)
+            action.setToolTip(tip)
+            action.triggered.connect(lambda _checked=False, shape=shape: self.set_frame_shape(shape))
+            group.addAction(action)
+            self._frame_shape_actions[shape] = action
+        self.frame_shape_button.setMenu(shapes)
         self.stop_button = QPushButton("Stop", clicked=self.stop_frame)
         self.stop_button.setToolTip("Stop tracing")
         self.engrave_button = QPushButton("Engrave", clicked=self.engrave)
@@ -742,8 +791,9 @@ class DevicePanel(QWidget):
         job.addLayout(state)
         # Each action next to the control that ends it: framing above, engraving below.
         framing = QHBoxLayout()
-        framing.addWidget(self.frame_button)
-        framing.addWidget(self.stop_button)
+        framing.addWidget(self.frame_button, 1)
+        framing.addWidget(self.frame_shape_button)
+        framing.addWidget(self.stop_button, 1)
         job.addLayout(framing)
         job.addWidget(self._start_slice_row)
         job.addWidget(self.engrave_button)
@@ -789,6 +839,7 @@ class DevicePanel(QWidget):
         self.worker.progress.connect(self._show_progress)
         self.worker.failed.connect(self._show_error)
         self.worker.warned.connect(self._show_warning)
+        self.worker.noted.connect(self.notice)
         self.worker.busy.connect(self._set_busy)
         self.worker.resume_slice.connect(self._resume_slice)
         self.worker.framing.connect(self._set_framing)
@@ -798,6 +849,8 @@ class DevicePanel(QWidget):
         self.worker.identified.connect(self._identified)
         self.laser_offsets_changed.connect(self.worker.set_laser_offsets)
         self._thread.start()
+        self._draw_frame_shape_icons()
+        self.set_frame_shape(FrameShape.BOX)
         self._update_buttons()
 
         self.watcher = PortWatcher(parent=self)
@@ -955,15 +1008,47 @@ class DevicePanel(QWidget):
             )
 
     def frame(self) -> None:
-        """Trace the document's bounding box so the workpiece can be aligned."""
+        """Trace the document's bounding box, or the shape chosen on it, so the workpiece can be aligned."""
         bounds = self._document.bounds() if self._document else None
         if bounds is None:
             QMessageBox.information(self, "Frame", "Nothing to frame — the document is empty.")
             return
-        if self._profile is not None and not self._profile.box_in_safe_zone(bounds):
+        shape = self.frame_shape
+        if self._profile is not None and not self._profile.frame_in_safe_zone(bounds, shape):
             # LDS' check and wording: a note, not a refusal — the frame still runs.
             self.notice.emit(OUTSIDE_SAFE_ZONE)
-        self.frame_requested.emit(bounds, 1)
+        self.frame_requested.emit(bounds, 1, shape)
+
+    def set_frame_shape(self, shape: FrameShape) -> None:
+        """Choose what Frame traces. Not remembered between runs: the box is where every session starts."""
+        self.frame_shape = shape
+        self._frame_shape_actions[shape].setChecked(True)
+        label = _FRAME_SHAPES[shape][0]
+        self.frame_shape_button.setIcon(self._frame_shape_actions[shape].icon())
+        self.frame_shape_button.setToolTip(f"What Frame traces: {label.lower()}")
+
+    def _offer_frame_shapes(self, profile: DeviceProfile | None) -> None:
+        """Grey out the shapes ``profile``'s machine can't trace. With no machine every shape is offered, so
+        one can be picked before connecting. A shape the machine can't trace falls back to the box."""
+        for shape, action in self._frame_shape_actions.items():
+            tip = _FRAME_SHAPES[shape][1]
+            supported = profile is None or shape in profile.frame_shapes
+            action.setEnabled(supported)
+            action.setToolTip(tip if supported else f"The {profile.name} can't trace this")
+        if profile is not None and self.frame_shape not in profile.frame_shapes:
+            self.set_frame_shape(FrameShape.BOX)
+
+    def _draw_frame_shape_icons(self) -> None:
+        """Draw the shapes' pictograms in the text colour; again when the theme changes."""
+        colour = self.palette().text().color()
+        for shape, action in self._frame_shape_actions.items():
+            action.setIcon(icons.tool_icon(f"frame-{shape.value}", colour))
+        self.frame_shape_button.setIcon(self._frame_shape_actions[self.frame_shape].icon())
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() is QEvent.Type.PaletteChange:
+            self._draw_frame_shape_icons()
 
     def stop_frame(self) -> None:
         """Stop tracing. The device keeps going otherwise — the outline is meant to stay visible."""
@@ -1064,6 +1149,7 @@ class DevicePanel(QWidget):
         self.mode.setEnabled(False)
         self.address.setEnabled(False)
         self.state_text.setText(f"{name}: connected")
+        self._offer_frame_shapes(profile)
         self._update_buttons()
         self.machine_opened.emit(profile)
 
@@ -1080,6 +1166,7 @@ class DevicePanel(QWidget):
         self.machine.setEnabled(True)
         self.mode.setEnabled(True)
         self._mode_changed()
+        self._offer_frame_shapes(None)
         self._show_status(DeviceStatus(DeviceState.OFFLINE, message="not connected"))
         self._update_buttons()
 
@@ -1171,6 +1258,9 @@ class DevicePanel(QWidget):
         idle = self._connected and not self._busy and not self._framing and not self._asleep
         may_engrave = idle and not self._blocked
         self.frame_button.setEnabled(idle)
+        # Choosing is harmless at any time, but a change mid-trace would not reach the machine until the
+        # next Frame — so it waits, as the button does.
+        self.frame_shape_button.setEnabled(not self._framing)
         self.engrave_button.setEnabled(may_engrave)
         self.stop_button.setEnabled(self._connected and self._framing)
         self.pause_button.setEnabled(self._connected and self._busy)

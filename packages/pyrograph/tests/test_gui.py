@@ -341,6 +341,35 @@ def test_framing_runs_until_it_is_stopped(app, window):
     assert not panel.stop_button.isEnabled()
 
 
+def test_the_frame_shape_is_the_box_until_another_is_chosen(app, window):
+    from laserpecker.protocol import Func, PreviewState
+
+    from pyrograph.devices import FrameShape
+
+    panel = window.device
+    assert panel.frame_shape is FrameShape.BOX
+    assert all(action.isEnabled() for action in panel._frame_shape_actions.values()), "any, before connecting"
+
+    panel.set_frame_shape(FrameShape.CIRCLE)
+    panel.open_requested.emit("laserpecker", "mock", "")  # the mock is an LP2, which has no circle
+    assert _pump(app, lambda: panel._connected)
+    assert not panel._frame_shape_actions[FrameShape.CIRCLE].isEnabled()
+    assert panel.frame_shape is FrameShape.BOX, "a shape the machine can't trace falls back to the box"
+
+    panel._frame_shape_actions[FrameShape.CENTRE].trigger()
+    assert panel.frame_shape is FrameShape.CENTRE
+    panel.frame()
+    assert _pump(app, lambda: panel._framing)
+    assert not panel.frame_shape_button.isEnabled(), "not while tracing"
+    sent = [frame for frame in panel.worker.device.driver.transport.commands if frame[3] == Func.PREVIEW]
+    body = sent[-1][4:]
+    assert body[0] == PreviewState.RECTANGLE and body[1:5] == bytes([0, 1, 0, 1]), "a 0.1 mm dot"
+
+    panel.stop_frame()
+    assert _pump(app, lambda: not panel._framing)
+    assert panel.frame_shape_button.isEnabled()
+
+
 def test_disconnecting_stops_the_machine_first(app, window):
     """Closing the port leaves the device tracing with nobody left to tell it otherwise."""
     panel = window.device

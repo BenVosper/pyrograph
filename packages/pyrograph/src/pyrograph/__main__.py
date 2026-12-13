@@ -103,9 +103,13 @@ def cmd_frame(args) -> int:
     bounds = document.bounds()
     if bounds is None:
         raise SystemExit("nothing to frame — the document is empty")
+    from .devices import FrameShape
+
+    shape = FrameShape(args.shape)
     device = _open_device(args)
-    print(f"tracing {bounds.width:.1f}x{bounds.height:.1f} mm at ({bounds.x:.1f}, {bounds.y:.1f})")
-    device.frame(bounds, args.power)
+    size = f"{bounds.width:.1f}x{bounds.height:.1f} mm"
+    print(f"tracing the {shape.value} of {size} at ({bounds.x:.1f}, {bounds.y:.1f})")
+    device.frame(bounds, args.power, shape)
     device.close()
     return 0
 
@@ -185,6 +189,12 @@ def main(argv: list[str] | None = None) -> int:
     frame = sub.add_parser("frame", help="trace the document's bounding box with the laser")
     frame.add_argument("file")
     frame.add_argument("--power", type=int, default=1)
+    frame.add_argument(
+        "--shape",
+        choices=("box", "centre", "circle"),
+        default="box",
+        help="trace the box, a dot on its centre, or the largest circle inside it",
+    )
     frame.set_defaults(func=cmd_frame)
 
     engrave = sub.add_parser("engrave", help="engrave every visible layer of a .pyg document")

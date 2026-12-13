@@ -5,7 +5,7 @@ from laserpecker.device import LaserPecker
 from laserpecker.protocol import PreviewState
 from laserpecker.transport import MockTransport
 
-from pyrograph.devices import LP2, LP5, DeviceState, LaserPeckerDevice
+from pyrograph.devices import LP2, LP5, DeviceState, FrameShape, LaserPeckerDevice, frame_points
 from pyrograph.document import Document, ImageObject, LaserParams, Layer, Rect
 from pyrograph.job import build_raster_job
 
@@ -98,6 +98,85 @@ def test_framing_sends_the_box_in_tenths_of_a_millimetre(device):
     assert body[3:5] == (100).to_bytes(2, "big")  # height 10 mm
     assert body[5:7] == (50).to_bytes(2, "big")  # x 5 mm
     assert body[7:9] == (20).to_bytes(2, "big")  # y 2 mm
+
+
+def test_a_centre_frame_is_a_tenth_of_a_millimetre_on_the_centre(device):
+    device.frame(Rect(5.0, 2.0, 20.0, 10.0), shape=FrameShape.CENTRE)
+
+    body = device.driver.transport.commands[-1][4:]
+    assert body[0] == PreviewState.RECTANGLE
+    assert body[1:3] == body[3:5] == (1).to_bytes(2, "big")  # 0.1 mm square, as LDS' centre point
+    assert body[5:7] == (149).to_bytes(2, "big")  # x 14.95 mm, so the dot's middle is at 15
+    assert body[7:9] == (69).to_bytes(2, "big")  # y 6.95 mm
+
+
+def test_an_lp5_frames_a_circle_as_a_traced_path_file():
+    """With Outline Preview on (g_view 0), the circle goes up as a path file and is previewed as drawn."""
+    import struct
+
+    from laserpecker.protocol import DataTag, Func
+
+    device = LaserPeckerDevice(LaserPecker(_reporting_version(800)))
+    device.driver.transport.settings["g_view"] = 0
+    assert device.frame(Rect(40.0, 50.0, 30.0, 30.0), shape=FrameShape.CIRCLE) == ""
+
+    (upload,) = device.driver.transport.uploads
+    header, payload = upload[:64], upload[64:]
+    assert header[0] == DataTag.PATH
+    nx, ny = struct.unpack(">HH", header[11:15])
+    assert (nx, ny) == (400, 500), "the box's corner in 0.1 mm"
+    assert struct.unpack(">I", header[18:22])[0] == 1, "one polyline"
+    assert payload[:2] == b"\x7f\xfe" and payload[-2:] == b"\x7f\xfa"
+    count = struct.unpack(">H", payload[2:4])[0]
+    points = [struct.unpack(">HH", payload[4 + 4 * i : 8 + 4 * i]) for i in range(count)]
+    assert points[0] == points[-1], "closed"
+    for x, y in points:
+        radius = ((nx / 10 + x / 100 - 55.0) ** 2 + (ny / 10 + y / 100 - 65.0) ** 2) ** 0.5
+        assert radius == pytest.approx(15.0, abs=0.01)
+
+    preview = device.driver.transport.commands[-1]
+    assert preview[3] == Func.PREVIEW and preview[4] == PreviewState.VECTOR
+    assert preview[5:9] == header[5:9], "previews the file just uploaded"
+
+
+def test_an_lp5_with_outline_preview_off_has_it_switched_on_to_frame_a_circle():
+    device = LaserPeckerDevice(LaserPecker(_reporting_version(800)))
+    device.driver.transport.settings["g_view"] = 1
+    device.driver.transport.settings["buzzer"] = 1
+
+    note = device.frame(Rect(40.0, 50.0, 30.0, 30.0), shape=FrameShape.CIRCLE)
+
+    assert "Outline Preview" in note
+    assert device.driver.transport.settings["g_view"] == 0
+    assert device.driver.transport.settings["buzzer"] == 1, "every other setting is left alone"
+    assert device.driver.transport.uploads, "and the circle is traced as a file"
+    assert device.frame(Rect(40.0, 50.0, 30.0, 30.0), shape=FrameShape.CIRCLE) == "", "said once"
+
+
+def test_an_lp2_cannot_frame_a_circle(device):
+    assert FrameShape.CIRCLE not in LP2.frame_shapes
+    sent = len(device.driver.transport.commands)
+    with pytest.raises(ValueError, match="circle"):
+        device.frame(Rect(5.0, 2.0, 20.0, 10.0), shape=FrameShape.CIRCLE)
+    assert len(device.driver.transport.commands) == sent, "nothing reaches the machine"
+
+
+def test_the_circle_frame_is_the_largest_inside_the_box():
+    points = frame_points(Rect(10.0, 0.0, 40.0, 20.0), FrameShape.CIRCLE)
+    assert points[0] == points[-1], "closed"
+    for point in points:
+        assert ((point.x - 30.0) ** 2 + (point.y - 10.0) ** 2) ** 0.5 == pytest.approx(10.0)
+    assert min(p.y for p in points) == pytest.approx(0.0) and max(p.y for p in points) == pytest.approx(20.0)
+
+
+def test_the_safe_zone_check_follows_the_frame_shape():
+    # A circle in the whole best area keeps clear of the corners its box would reach.
+    best = Rect(20.0, 0.0, 120.0, 160.0)
+    circle = Rect(20.0, 20.0, 120.0, 120.0)
+    assert not LP5.frame_in_safe_zone(best)
+    assert LP5.frame_in_safe_zone(circle, FrameShape.CIRCLE)
+    assert not LP5.frame_in_safe_zone(circle, FrameShape.BOX)
+    assert LP5.frame_in_safe_zone(best, FrameShape.CENTRE)
 
 
 def _reporting_version(sw_version: int):
